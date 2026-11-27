@@ -1,0 +1,25 @@
+# Build directories: build/ and build-<name>/ (build-deps/ holds locally installed dependencies),
+# and CLion's default cmake-build-<profile>/
+build/
+build-*/
+cmake-build-*/
+
+# Personal CMake presets, and the compile database some editors expect at the top level
+CMakeUserPresets.json
+compile_commands.json
+
+# Editors and IDEs (.cache/ is clangd's index)
+.idea/
+.vscode/
+.cache/
+*.swp
+*~
+
+# macOS Finder
+.DS_Store
+
+# Scratch directory of third_party/tinycbor/update.cmake
+third_party/tinycbor/.work/
+
+# Local working files of development tools
+.superpowers/
