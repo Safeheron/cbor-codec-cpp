@@ -1,0 +1,22 @@
+# nm -g output of a Mach-O libcbor-codec.a, where every C name has an extra leading underscore.
+# Clean except for two names TinyCBOR leaked without the sfh_ rename: __cbor_value_leaked (C
+# name _cbor_value_leaked) and __tinycbor_helper (C name _tinycbor_helper, no cbor_ in it).
+# Read by the symbols_check_macho_* tests; lines that are neither a member header nor a symbol,
+# like these, are ignored.
+
+libcbor-codec.a(cborencoder.c.o):
+0000000000000000 T _sfh_cbor_encoder_init
+0000000000000400 S ___asan_globals_registered
+0000000000000800 T __cbor_value_leaked
+                 U _memcpy
+
+libcbor-codec.a(cborparser.c.o):
+0000000000000000 T _sfh_cbor_parser_init
+0000000000000200 T __sfh_cbor_value_copy_string
+0000000000000300 T __tinycbor_helper
+
+libcbor-codec.a(cborvalidation.c.o):
+0000000000000000 T _sfh_cbor_value_validate
+
+libcbor-codec.a(parse.cpp.o):
+0000000000000000 T __ZN9safeheron4cbor5parseENS0_8ByteViewE

@@ -1,0 +1,185 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the run it supersedes; every commit on main keeps its
+# own result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # The configurations the library is developed and reviewed against. Each one must pass.
+  linux:
+    name: linux / ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # test_coexist_libcbor needs the real libcbor; this job requires it (CBOR_CODEC_REQUIRE_LIBCBOR).
+          # Ubuntu 24.04 has 0.10.2, the version Intel's SGX SDK embeds.
+          - name: gcc-debug
+            cc: gcc
+            cxx: g++
+            build_type: Debug
+            packages: libcbor-dev
+            options: -DCBOR_CODEC_REQUIRE_LIBCBOR=ON
+          - name: gcc-asan-ubsan
+            cc: gcc
+            cxx: g++
+            build_type: Debug
+            options: -DCBOR_CODEC_SANITIZE=ON
+          # Clang's sanitizers are a separate implementation: their instrumentation and checks
+          # differ from GCC's, and so can what the tests meet (Clang's ASan, for one, adds symbols
+          # of its own to every object).
+          - name: clang-asan-ubsan
+            cc: clang
+            cxx: clang++
+            build_type: Debug
+            options: -DCBOR_CODEC_SANITIZE=ON
+          - name: gcc-release
+            cc: gcc
+            cxx: g++
+            build_type: Release
+            options: ""
+          - name: clang-debug
+            cc: clang
+            cxx: clang++
+            build_type: Debug
+            options: ""
+          - name: gcc-nesting-64
+            cc: gcc
+            cxx: g++
+            build_type: Debug
+            options: -DCBOR_CODEC_MAX_NESTING=64
+          # The library stays C++17; the whole test suite compiled as C++20 checks that C++20
+          # callers work against it.
+          - name: gcc-tests-cxx20
+            cc: gcc
+            cxx: g++
+            build_type: Debug
+            options: -DCBOR_CODEC_TEST_CXX_STANDARD=20
+          # The tests' own projects (consumer, install) are built with --config and run through
+          # their own CTest, so they hold for a multi-config generator too.
+          - name: gcc-ninja-multi-config
+            cc: gcc
+            cxx: g++
+            build_type: Debug
+            generator: Ninja Multi-Config
+            packages: ninja-build
+            options: ""
+          # 32-bit x86. -m32 travels in the flags, which the tests hand to the projects they
+          # configure, so the consumer and install tests are 32-bit too. Without libcbor (and
+          # with pkg-config off, should the runner have a 64-bit libcbor), test_coexist_libcbor
+          # is not registered.
+          - name: gcc-m32
+            cc: gcc
+            cxx: g++
+            build_type: Debug
+            packages: g++-multilib
+            options: -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON
+            # The compiled dependency (secure-buffer) must be 32-bit too.
+            dep_options: -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32
+    steps:
+      - uses: actions/checkout@v4
+      # AddressSanitizer's shadow memory layout cannot cope with the 32 bits of mmap
+      # randomization some kernels default to; 28 is the traditional value.
+      - name: Limit mmap randomization for AddressSanitizer
+        if: contains(matrix.options, 'CBOR_CODEC_SANITIZE=ON')
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Install packages
+        if: matrix.packages
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
+      # The dependencies are installed separately, compiled with this job's compiler, build type
+      # and flags into this job's own prefix; the library's build never fetches them.
+      - name: Install dependencies
+        run: >
+          cmake -DPREFIX="${{ runner.temp }}/deps"
+          -DCMAKE_C_COMPILER=${{ matrix.cc }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          ${{ matrix.dep_options }}
+          -P scripts/install-deps.cmake
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          ${{ matrix.generator && format('-G "{0}"', matrix.generator) || '' }}
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DCMAKE_C_COMPILER=${{ matrix.cc }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DCMAKE_PREFIX_PATH="${{ runner.temp }}/deps"
+          ${{ matrix.options }}
+      - name: Build
+        run: cmake --build build --config ${{ matrix.build_type }} --parallel 4
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure --parallel 4
+      # Without the tests nothing is downloaded: configuring, building and installing the library
+      # must work with FetchContent cut off.
+      - name: Offline configure, tests off
+        if: matrix.name == 'gcc-release'
+        run: >
+          cmake -S . -B build-offline
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="${{ runner.temp }}/deps"
+          -DCBOR_CODEC_BUILD_TESTS=OFF
+          -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+      - name: Offline build
+        if: matrix.name == 'gcc-release'
+        run: cmake --build build-offline --parallel 4
+      - name: Offline install
+        if: matrix.name == 'gcc-release'
+        run: cmake --install build-offline --prefix "${{ runner.temp }}/cbor-codec"
+
+  # The vendored, renamed TinyCBOR (third_party/tinycbor/README.md, "Reviewing"): the committed
+  # files are update.cmake's output, that output is upstream plus the rename and nothing else, and
+  # upstream's own test suite passes on it.
+  vendored-tinycbor:
+    name: vendored TinyCBOR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # test-upstream.sh runs upstream's tests under AddressSanitizer as well (see the linux job).
+      - name: Limit mmap randomization for AddressSanitizer
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Install Qt 6 and Clang
+        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev clang
+      - name: Regenerate; the committed files must not change
+        run: |
+          cmake -DTINYCBOR_UPSTREAM_DIR="$RUNNER_TEMP/tinycbor-upstream" -P third_party/tinycbor/update.cmake
+          git status --porcelain -- third_party/tinycbor
+          test -z "$(git status --porcelain -- third_party/tinycbor)"
+      - name: Check against upstream (GCC)
+        run: CC=gcc sh third_party/tinycbor/check.sh "$RUNNER_TEMP/tinycbor-upstream"
+      - name: Check against upstream (Clang)
+        run: CC=clang sh third_party/tinycbor/check.sh "$RUNNER_TEMP/tinycbor-upstream"
+      - name: Upstream's tests on the renamed tree
+        run: sh third_party/tinycbor/test-upstream.sh "$RUNNER_TEMP/tinycbor-upstream"
+
+  # Not yet built on these platforms: failures are reported but do not fail the workflow.
+  # Remove continue-on-error once a job is green.
+  other-platforms:
+    name: ${{ matrix.os }} / debug
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: cmake -DPREFIX="${{ runner.temp }}/deps" -DCMAKE_BUILD_TYPE=Debug -P scripts/install-deps.cmake
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="${{ runner.temp }}/deps"
+      - name: Build
+        run: cmake --build build --config Debug --parallel 4
+      - name: Test
+        run: ctest --test-dir build --build-config Debug --output-on-failure --parallel 4

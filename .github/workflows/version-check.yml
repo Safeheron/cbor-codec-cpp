@@ -1,0 +1,24 @@
+name: Version check
+
+# A release tag must name the version written in include/cbor-codec/version.h, read through
+# cmake/version.cmake like everywhere else. It runs once the tag is pushed, so it can only report:
+# a wrong tag is deleted and pushed again. Tags pushed with GITHUB_TOKEN do not trigger it.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  tag-matches-version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must be v followed by the version in version.h
+        run: |
+          expected="v$(cmake -P cmake/version.cmake)"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the version in version.h ($expected)"
+            exit 1
+          fi
