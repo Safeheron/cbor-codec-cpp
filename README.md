@@ -91,7 +91,7 @@ Third-party licenses:
 | --- | --- | --- |
 | [TinyCBOR](https://github.com/intel/tinycbor) v7.0 | MIT | A renamed copy is included in `third_party/tinycbor/`, with its original [LICENSE](third_party/tinycbor/LICENSE), which is installed with the library |
 | [tl::expected](https://github.com/TartanLlama/expected) 1.3.1 | CC0-1.0 | Dependency, installed separately |
-| [secure-buffer-cpp](https://github.com/Safeheron/secure-buffer-cpp) 0.12.0 | Apache-2.0 | Dependency, installed separately |
+| [secure-buffer-cpp](https://github.com/Safeheron/secure-buffer-cpp) 0.12.1 | Apache-2.0 | Dependency, installed separately |
 | [GoogleTest](https://github.com/google/googletest) 1.14.0 | BSD-3-Clause | Downloaded only when the tests are built; never installed |
 
 ## Installing the Dependencies
@@ -100,7 +100,7 @@ Third-party licenses:
 cmake -DPREFIX=/path/to/deps -DCMAKE_BUILD_TYPE=Release -P scripts/install-deps.cmake
 ```
 
-The script downloads the versions the library is tested with (tl::expected 1.3.1, secure-buffer 0.12.0), checks their SHA-256, builds them and installs them into `PREFIX`. secure-buffer is a static library and should be built the same way as this library: pass the script the same `-D` arguments you configure this library with for the compiler, toolchain file, build type and flags (`CMAKE_C_COMPILER`, `CMAKE_CXX_COMPILER`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_C_FLAGS`, `CMAKE_CXX_FLAGS` and so on; anything else goes in `-DDEPS_EXTRA_ARGS=...`), and use a separate `PREFIX` for each build configuration. This is a convention for keeping builds apart, not a claim that the outputs of different configurations can never be mixed. Then point `CMAKE_PREFIX_PATH` at that directory when building this library and downstream projects.
+The script downloads the versions the library is tested with (tl::expected 1.3.1, secure-buffer 0.12.1), checks their SHA-256, builds them and installs them into `PREFIX`. secure-buffer is a static library and should be built the same way as this library: pass the script the same `-D` arguments you configure this library with for the compiler, toolchain file, build type and flags (`CMAKE_C_COMPILER`, `CMAKE_CXX_COMPILER`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_C_FLAGS`, `CMAKE_CXX_FLAGS` and so on; anything else goes in `-DDEPS_EXTRA_ARGS=...`), and use a separate `PREFIX` for each build configuration. This is a convention for keeping builds apart, not a claim that the outputs of different configurations can never be mixed. Then point `CMAKE_PREFIX_PATH` at that directory when building this library and downstream projects.
 
 Any other way of installing them works too, as long as `find_package(tl-expected)` and `find_package(secure-buffer 0.12)` find them. Which versions a program uses in production, and that every part of it uses the same ones, is up to whoever builds and deploys it.
 
