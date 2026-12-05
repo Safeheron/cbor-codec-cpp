@@ -36,15 +36,16 @@ inline unexpected<Error> at_index(Error error, std::size_t index) noexcept {
     return unexpected<Error>(error);
 }
 
-// The path node of an error in a map entry's value or in its key, whatever the key type. Neither
-// records the key: it is input data, which an Error never holds; the offset locates the entry.
-inline unexpected<Error> at_map_value(Error error) noexcept {
-    error.push_outer(PathNode{PathNode::Kind::map_value, 0});
+// The path node of an error in the value or in the key of a map's entry number `entry` (counted
+// from 0), whatever the key type. Neither records the key: it is input data, which an Error
+// never holds.
+inline unexpected<Error> at_map_value(Error error, std::size_t entry) noexcept {
+    error.push_outer(PathNode{PathNode::Kind::map_value, static_cast<std::int64_t>(entry)});
     return unexpected<Error>(error);
 }
 
-inline unexpected<Error> at_map_key(Error error) noexcept {
-    error.push_outer(PathNode{PathNode::Kind::map_key, 0});
+inline unexpected<Error> at_map_key(Error error, std::size_t entry) noexcept {
+    error.push_outer(PathNode{PathNode::Kind::map_key, static_cast<std::int64_t>(entry)});
     return unexpected<Error>(error);
 }
 
@@ -180,7 +181,8 @@ private:
 
 // std::map<K, V>: a map written in K's order. Decoding rejects a key seen twice with
 // duplicate_key (no first-wins or last-wins), at that key's offset. An error in an entry's key,
-// duplicate_key included, gains a map_key node; an error in its value, a map_value node.
+// duplicate_key included, gains a map_key node; an error in its value, a map_value node; both
+// hold the entry's position in the input map.
 template <typename K, typename V, typename Compare, typename Alloc>
 struct Codec<std::map<K, V, Compare, Alloc>,
              std::enable_if_t<detail::has_codec_v<K> && detail::has_codec_v<V>>> {
@@ -201,17 +203,20 @@ struct Codec<std::map<K, V, Compare, Alloc>,
         auto map = value.as_map();
         if (!map) return unexpected(map.error());
         std::map<K, V, Compare, Alloc> out;
+        std::size_t position = 0;   // the entry's position in the input
         for (auto entry : *map) {
             auto key = Codec<K>::decode(entry.key);
-            if (!key) return detail::at_map_key(key.error());
+            if (!key) return detail::at_map_key(key.error(), position);
             // Where the key goes; a key there that the comparator finds equivalent is a duplicate.
             const auto at = out.lower_bound(*key);
             if (at != out.end() && !out.key_comp()(*key, at->first)) {
-                return detail::at_map_key(Error{ErrorCode::duplicate_key, entry.key.offset()});
+                return detail::at_map_key(Error{ErrorCode::duplicate_key, entry.key.offset()},
+                                          position);
             }
             auto mapped = Codec<V>::decode(entry.value);
-            if (!mapped) return detail::at_map_value(mapped.error());
+            if (!mapped) return detail::at_map_value(mapped.error(), position);
             out.emplace_hint(at, std::move(*key), std::move(*mapped));
+            ++position;
         }
         return out;
     }

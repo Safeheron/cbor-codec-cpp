@@ -49,20 +49,17 @@ int main() {
 
     auto user = cbor::decode<User>(*bytes);   // Result<User>
     if (!user) {
-        std::cerr << cbor::format_error<User>(user.error()) << '\n';
+        std::cerr << cbor::format_error(user.error()) << '\n';
         return 1;
     }
     std::cout << user->id << ' ' << user->name << '\n';   // 42 alice
 }
 ```
 
-When decoding fails, `format_error<User>()` names the field. Decoding `{1: "x", 2: "y"}` as a `User`, for example, gives:
+When decoding fails, `format_error()` says what went wrong and where. Decoding `{1: "x", 2: "y"}` as a `User`, for example, gives:
 
 ```text
-type_mismatch at offset 2
-  path: field(1)
-  expected: unsigned integer
-  actual: text string
+type_mismatch at field(1), offset 2: expected an unsigned integer, got a text string
 ```
 
 ## Common API
@@ -76,7 +73,7 @@ type_mismatch at offset 2
 | Look at the structure without defining a type | `cbor::parse(bytes)`, which returns a view |
 | Encode item by item | `cbor::Encoder` |
 | Encode and decode a type of your own | specialize `cbor::Codec<T>` |
-| Turn an error into text | `cbor::format_error(err)`, `cbor::format_error<T>(err)` |
+| Turn an error into text | `cbor::format_error(err)` |
 | Return early on error in a function that returns `Result` | `CBOR_TRY` / `CBOR_TRY_ASSIGN` (`<cbor-codec/try.h>`) |
 | Check the version in use | `cbor::version()` (the library linked in), `CBOR_CODEC_VERSION_STRING` and the `CBOR_CODEC_VERSION_*` numbers (the headers compiled against) |
 
@@ -86,7 +83,7 @@ type_mismatch at offset 2
 
 - A C++17 compiler. CI builds and tests with GCC and Clang on Linux, GCC also as 32-bit and with Ninja Multi-Config. The code is written for macOS and Windows too, but CI does not verify them yet.
 - CMake 3.28 or later, both to build the library and for downstream projects that use the installed package.
-- Two dependencies, installed beforehand (next section): tl::expected (`Result<T>`, header-only) and secure-buffer-cpp 0.11 (the byte views are its `sbuf::span`; a static library). TinyCBOR comes with the source.
+- Two dependencies, installed beforehand (next section): tl::expected (`Result<T>`, header-only) and secure-buffer-cpp 0.12 (the byte views are its `sbuf::span`; a static library). TinyCBOR comes with the source.
 
 Third-party licenses:
 
@@ -94,7 +91,7 @@ Third-party licenses:
 | --- | --- | --- |
 | [TinyCBOR](https://github.com/intel/tinycbor) v7.0 | MIT | A renamed copy is included in `third_party/tinycbor/`, with its original [LICENSE](third_party/tinycbor/LICENSE), which is installed with the library |
 | [tl::expected](https://github.com/TartanLlama/expected) 1.3.1 | CC0-1.0 | Dependency, installed separately |
-| [secure-buffer-cpp](https://github.com/Safeheron/secure-buffer-cpp) 0.11.0 | Apache-2.0 | Dependency, installed separately |
+| [secure-buffer-cpp](https://github.com/Safeheron/secure-buffer-cpp) 0.12.0 | Apache-2.0 | Dependency, installed separately |
 | [GoogleTest](https://github.com/google/googletest) 1.14.0 | BSD-3-Clause | Downloaded only when the tests are built; never installed |
 
 ## Installing the Dependencies
@@ -103,9 +100,9 @@ Third-party licenses:
 cmake -DPREFIX=/path/to/deps -DCMAKE_BUILD_TYPE=Release -P scripts/install-deps.cmake
 ```
 
-The script downloads the versions the library is tested with (tl::expected 1.3.1, secure-buffer 0.11.0), checks their SHA-256, builds them and installs them into `PREFIX`. secure-buffer is a static library and should be built the same way as this library: pass the script the same `-D` arguments you configure this library with for the compiler, toolchain file, build type and flags (`CMAKE_C_COMPILER`, `CMAKE_CXX_COMPILER`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_C_FLAGS`, `CMAKE_CXX_FLAGS` and so on; anything else goes in `-DDEPS_EXTRA_ARGS=...`), and use a separate `PREFIX` for each build configuration. This is a convention for keeping builds apart, not a claim that the outputs of different configurations can never be mixed. Then point `CMAKE_PREFIX_PATH` at that directory when building this library and downstream projects.
+The script downloads the versions the library is tested with (tl::expected 1.3.1, secure-buffer 0.12.0), checks their SHA-256, builds them and installs them into `PREFIX`. secure-buffer is a static library and should be built the same way as this library: pass the script the same `-D` arguments you configure this library with for the compiler, toolchain file, build type and flags (`CMAKE_C_COMPILER`, `CMAKE_CXX_COMPILER`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_C_FLAGS`, `CMAKE_CXX_FLAGS` and so on; anything else goes in `-DDEPS_EXTRA_ARGS=...`), and use a separate `PREFIX` for each build configuration. This is a convention for keeping builds apart, not a claim that the outputs of different configurations can never be mixed. Then point `CMAKE_PREFIX_PATH` at that directory when building this library and downstream projects.
 
-Any other way of installing them works too, as long as `find_package(tl-expected)` and `find_package(secure-buffer 0.11)` find them. Which versions a program uses in production, and that every part of it uses the same ones, is up to whoever builds and deploys it.
+Any other way of installing them works too, as long as `find_package(tl-expected)` and `find_package(secure-buffer 0.12)` find them. Which versions a program uses in production, and that every part of it uses the same ones, is up to whoever builds and deploys it.
 
 ## Building, Testing and Installing
 
@@ -133,7 +130,7 @@ cmake --install build --prefix /path/to/cbor-codec
 Find an installed library with `find_package`:
 
 ```cmake
-find_package(cbor-codec 0.2 REQUIRED)
+find_package(cbor-codec 0.3 REQUIRED)
 target_link_libraries(your_app PRIVATE safeheron::cbor-codec)
 ```
 
@@ -143,7 +140,7 @@ The source can also be added to a project as a subproject (`add_subdirectory` or
 
 ```cmake
 find_package(tl-expected REQUIRED)         # defines tl::expected
-find_package(secure-buffer 0.11 REQUIRED)  # defines safeheron::secure-buffer
+find_package(secure-buffer 0.12 REQUIRED)  # defines safeheron::secure-buffer
 add_subdirectory(third_party/cbor-codec-cpp)
 target_link_libraries(your_app PRIVATE safeheron::cbor-codec)
 ```

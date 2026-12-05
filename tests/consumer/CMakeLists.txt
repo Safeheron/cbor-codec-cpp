@@ -22,7 +22,7 @@ add_library(tinycbor INTERFACE)
 add_compile_definitions(CBOR_NO_PARSER_API CBOR_PARSER_MAX_RECURSIONS=4)
 # As a subproject, the library uses the dependency target its parent defines.
 find_package(tl-expected REQUIRED)
-find_package(secure-buffer 0.11.0 REQUIRED)
+find_package(secure-buffer 0.12.0 REQUIRED)
 # A parent variable of the same name as the one cmake/version.cmake takes in script mode: the
 # library must still read its own version.h, not this.
 set(CBOR_CODEC_VERSION_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/no-such-version.h)

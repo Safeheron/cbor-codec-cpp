@@ -4,7 +4,6 @@
 #pragma once
 
 #include <string>
-#include <string_view>
 
 #include "cbor-codec/error.h"
 
@@ -13,16 +12,15 @@ namespace safeheron::cbor {
 const char* to_string(ErrorCode code) noexcept;
 const char* to_string(ItemType type) noexcept;
 
-// Human-readable description for logs. Never contains input bytes. Without type information
-// a text-key field is shown as its field-table index (text_field(N)), not as a wire key, and a map
-// entry's value or key as map_value / map_key, without the key itself.
+// Human-readable description for logs, on one line (USAGE.md §3.2):
+//   <code> at <path>, offset <n>: <description>
+//   <code> at offset <n>: <description>      (no path recorded)
+//   <code>: <description>                    (encoding, allocation and invalid-view errors;
+//                                             invalid_utf8 and invalid_value from encoding
+//                                             show "at offset 0", as they share decoding's codes)
+// Never contains input bytes: path names come from the types' own field tables, and a map entry
+// is shown by its position, entry(N).key / entry(N).value. Format an error before the module that
+// produced it is unloaded: its text-key nodes refer to that module's field tables.
 std::string format_error(const Error& err);
 
-namespace detail {
-
-// The text both format_error() overloads share; `path` is the already rendered path, empty for
-// no path line.
-std::string format_error_text(const Error& err, std::string_view path);
-
-}  // namespace detail
 }  // namespace safeheron::cbor

@@ -89,16 +89,16 @@ std::string encoded(const T& value) {
 
 std::string path_of(const cbor::Error& e) {
     std::string out;
-    for (std::size_t i = 0; i < e.path.size; ++i) {
+    for (std::size_t i = 0; i < e.path.size(); ++i) {
         if (i > 0) out += ' ';
-        switch (e.path.nodes[i].kind) {
+        switch (e.path[i].kind) {
         case PathNode::Kind::integer_key: out += 'k'; break;
         case PathNode::Kind::array_index: out += 'i'; break;
-        case PathNode::Kind::text_field_index: out += 't'; break;
-        case PathNode::Kind::map_value: out += "mv"; continue;   // has no value
-        case PathNode::Kind::map_key: out += "mk"; continue;     // has no value
+        case PathNode::Kind::text_key: out += 't'; break;
+        case PathNode::Kind::map_value: out += "mv"; break;   // the entry's position
+        case PathNode::Kind::map_key: out += "mk"; break;     // the entry's position
         }
-        out += std::to_string(e.path.nodes[i].value);
+        out += std::to_string(e.path[i].value);
     }
     return out;
 }

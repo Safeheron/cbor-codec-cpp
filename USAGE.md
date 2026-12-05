@@ -160,7 +160,7 @@ Without the macros, check the `Result` by hand and propagate `cbor::unexpected(r
 ```cpp
 cbor::Result<User> r = cbor::decode<User>(wire);  // wire is an existing input buffer
 if (!r) {
-    log(cbor::format_error(r.error()));  // e.g. missing_field at offset 12, then path: field(2)
+    log(cbor::format_error(r.error()));  // e.g. "missing_field at field(2), offset 12: a required field is missing"
     return;
 }
 use(*r);
@@ -186,34 +186,25 @@ The default decoding rules:
 | `code` | The kind of error, a `cbor::ErrorCode` |
 | `offset` | The byte offset in the input of the item in error |
 | `expected` / `actual` | The expected and actual `cbor::ItemType`, for `type_mismatch` |
-| `path` | Up to 8 levels: an integer key, a text field's index in the field table, an array index, or a map entry's value or key. It holds no input data: a map entry's key itself is not recorded |
-| `path_truncated` | `true` when the actual path is deeper than 8 levels |
+| `path` | Where the item in error sits, from the outermost level in: a `cbor::Path` of up to 16 nodes |
 
-`Error.path` records at most 8 levels. A deeper path keeps its outermost 8 levels and sets `path_truncated` to `true`. This affects only how the error is shown, not the error code, the byte offset or the result of decoding.
+Each node of the path, `path[i]` for `i` below `path.size()`, is a `cbor::PathNode`: an integer key, a text key with its name as the type declares it, an array index, or the key or the value of a map entry, given by the entry's position in the map. Indices and positions count from 0. The path holds no input data: the names come from the types' field tables, and a map entry's key itself is not recorded.
 
-`Error` keeps none of the input data. Two functions format it:
+A path deeper than 16 nodes keeps its outermost 8 and its innermost 8: `path.truncated()` is then `true`, and `path.depth()` gives the full number of nodes. This affects only how the error is shown, not the error code, the byte offset or the result of decoding.
+
+`cbor::format_error(err)` turns an error into one line: the code, where the item in error sits, its offset, and what went wrong:
 
 ```cpp
-log(cbor::format_error(err));  // no type information
-// type_mismatch at offset 15
-//   path: field(2) / index(0) / field(3)
-//   expected: unsigned integer
-//   actual: text string
-
-log(cbor::format_error<Message>(err));  // reads the path through Message's field or element table
-// type_mismatch at offset 15
-//   path: field(2)[0].field(3)
-//   expected: unsigned integer
-//   actual: text string
+log(cbor::format_error(err));
+// type_mismatch at field(2)[0].field(3), offset 15: expected an unsigned integer, got a text string
 ```
 
-`format_error<T>()` reads the path through the field and element tables that already exist:
-
-- An integer field shows as `field(2)`: C++ member names are not recovered, and no metadata is added for display.
-- A text field can show its actual key, as in `field("module_id")`. Without type information, a text field can show only its index in the field table, which is not an integer key in the CBOR.
-- Array positions and sequence indices show as `[0]`; a `std::map` entry's value shows as `{*}` and its key as `{key}`, neither showing the key itself; a truncated path ends with ` ...`. No type name is put in front.
-- A path node inside a custom Codec, or one the mapping cannot explain, keeps its raw form, such as `text_field(1)`. A type with an explicit `Codec` specialization counts as having a custom Codec, even if it also has a field table.
+- An integer key shows as `field(2)`; a text key as its name, or as `field("...")` when the name has a character other than letters, digits, `_` and `-`, or starts with a digit; an array index as `[0]`; a map entry as `entry(1).key` or `entry(1).value`. C++ member names are not shown: an integer key shows as the number the protocol uses. A text key added by a custom Codec has no name and shows as `text_field(N)`, its position in that Codec's own table.
+- An error with no path shows only its offset, as in `type_mismatch at offset 6: ...`. A view accessor's error during manual traversal never has a path, however deep the item: the accessor does not know how the caller got there. A truncated path shows how many nodes were left out between its outer and inner parts, as in `... (3 levels not recorded) ...`.
+- An error that has no place in the input (`out_of_memory`, the Encoder's errors, `invalid_view`) shows only the code and what went wrong, as in `buffer_too_small: the fixed buffer is too small`. `invalid_utf8` and `invalid_value` are the exceptions: the Encoder shares them with decoding, so an invalid text, or a value the Encoder cannot encode (an empty `std::optional`, a null `const char*`), shows `... at offset 0: ...`.
+- `format_error<T>(err)` gives the same line; it remains for existing code.
 - Formatting works only on an existing `Error`, and never parses the input again. What goes into logs is still up to the application's own policy on sensitive data.
+- A text-key node refers to the field table of the module (the executable or shared library) that decoded it. Read `path[i]` or call `format_error()` on an `Error`, or on a copy of it, only while that module is loaded. An `Error` holds addresses inside its process: to pass an error to another process, to an enclave's host or to a protocol peer, pass the formatted line, and never read the path of, or format, an `Error` whose bytes came from outside the process.
 
 ### 3.3 Manual Traversal with Views
 
@@ -1031,7 +1022,7 @@ The TinyCBOR inside this library is a renamed private copy: every name carries a
 
 ### 8.4 Versions
 
-The version is written once, as three numbers in `<cbor-codec/version.h>`: `CBOR_CODEC_VERSION_MAJOR`, `CBOR_CODEC_VERSION_MINOR` and `CBOR_CODEC_VERSION_PATCH`. `CBOR_CODEC_VERSION_STRING`, such as `"0.2.0"`, is made from them.
+The version is written once, as three numbers in `<cbor-codec/version.h>`: `CBOR_CODEC_VERSION_MAJOR`, `CBOR_CODEC_VERSION_MINOR` and `CBOR_CODEC_VERSION_PATCH`. `CBOR_CODEC_VERSION_STRING`, such as `"0.3.0"`, is made from them.
 
 - The macros give the version of the headers a translation unit is compiled with; `cbor::version()` returns the version of the library linked in. The two differ only when headers and library come from different versions:
 
@@ -1050,7 +1041,8 @@ The version is written once, as three numbers in `<cbor-codec/version.h>`: `CBOR
   #endif
   ```
 
-- Before 1.0, a minor release may break the API, so an installed package satisfies requests for its own minor version only. Request it down to the minor version: `find_package(cbor-codec 0.2 REQUIRED)`.
+- Before 1.0, a minor release may break the API, so an installed package satisfies requests for its own minor version only. Request it down to the minor version: `find_package(cbor-codec 0.3 REQUIRED)`.
+- Every Safeheron library names its version function `version()`, in its own namespace. With both `using namespace safeheron::cbor;` and `using namespace safeheron::sbuf;` in effect, an unqualified `version()` is ambiguous: write `cbor::version()` or `sbuf::version()`.
 
 ## Appendix A: Candidates for Later Versions
 

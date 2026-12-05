@@ -70,20 +70,20 @@ std::string decoded_outcome(const char* input) {
     return outcome(cbor::decode<T>(bytes));
 }
 
-// The error path as "k2 i0 t1 mv mk" (integer_key / array_index / text_field_index / map_value /
-// map_key).
+// The error path as "k2 i0 t1 mv1 mk0" (integer_key / array_index / text_key / map_value /
+// map_key, each with its value; a map node's value is the entry's position).
 std::string path_of(const cbor::Error& e) {
     std::string out;
-    for (std::size_t i = 0; i < e.path.size; ++i) {
+    for (std::size_t i = 0; i < e.path.size(); ++i) {
         if (i > 0) out += ' ';
-        switch (e.path.nodes[i].kind) {
+        switch (e.path[i].kind) {
         case PathNode::Kind::integer_key: out += 'k'; break;
         case PathNode::Kind::array_index: out += 'i'; break;
-        case PathNode::Kind::text_field_index: out += 't'; break;
-        case PathNode::Kind::map_value: out += "mv"; continue;   // has no value
-        case PathNode::Kind::map_key: out += "mk"; continue;     // has no value
+        case PathNode::Kind::text_key: out += 't'; break;
+        case PathNode::Kind::map_value: out += "mv"; break;
+        case PathNode::Kind::map_key: out += "mk"; break;
         }
-        out += std::to_string(e.path.nodes[i].value);
+        out += std::to_string(e.path[i].value);
     }
     return out;
 }
@@ -199,39 +199,64 @@ TEST(CodecStd, MapRejectsADuplicateKey) {
     auto r = cbor::decode<std::map<int, std::string>>(bytes);
     ASSERT_EQ(outcome(r), "duplicate_key");
     EXPECT_EQ(r.error().offset, 4u);   // the second key
-    EXPECT_EQ(path_of(r.error()), "mk");
+    EXPECT_EQ(path_of(r.error()), "mk1");
 
     auto t = cbor::decode<std::map<std::string, int>>(hex("a2 61 61 01 61 61 02"));
     ASSERT_EQ(outcome(t), "duplicate_key");
     EXPECT_EQ(t.error().offset, 4u);
-    EXPECT_EQ(path_of(t.error()), "mk");
+    EXPECT_EQ(path_of(t.error()), "mk1");
 }
 
 // An error in an entry's value gains a map_value node, one in its key a map_key node, whatever
-// the key type. Neither holds the key, which is input data; the offset locates the entry.
+// the key type. Each holds the entry's position in the map, never the key, which is input data.
 TEST(CodecStd, MapErrorsSayKeyOrValueButNeverTheKey) {
     auto v = cbor::decode<std::map<int, int>>(hex("a2 01 01 05 61 78"));
     ASSERT_EQ(outcome(v), "type_mismatch");
     EXPECT_EQ(v.error().offset, 4u);
-    EXPECT_EQ(path_of(v.error()), "mv");
-    EXPECT_EQ(v.error().path.nodes[0].value, 0);
+    EXPECT_EQ(path_of(v.error()), "mv1");
+    EXPECT_EQ(v.error().path[0].value, 1);   // the second entry
 
     auto k = cbor::decode<std::map<int, int>>(hex("a1 61 78 01"));   // the key itself is wrong
     ASSERT_EQ(outcome(k), "type_mismatch");
     EXPECT_EQ(k.error().offset, 1u);
-    EXPECT_EQ(path_of(k.error()), "mk");
-    EXPECT_EQ(k.error().path.nodes[0].value, 0);
+    EXPECT_EQ(path_of(k.error()), "mk0");
+    EXPECT_EQ(k.error().path[0].value, 0);   // the first entry
 
     auto text = cbor::decode<std::map<std::string, std::vector<int>>>(hex("a1 61 61 82 01 61 78"));
     ASSERT_EQ(outcome(text), "type_mismatch");
     EXPECT_EQ(text.error().offset, 5u);
-    EXPECT_EQ(path_of(text.error()), "mv i1");
+    EXPECT_EQ(path_of(text.error()), "mv0 i1");
 
     // A composite key reports where inside the key it went wrong.
     auto pair = cbor::decode<std::map<std::tuple<int, int>, int>>(hex("a1 82 01 61 78 05"));
     ASSERT_EQ(outcome(pair), "type_mismatch");
     EXPECT_EQ(pair.error().offset, 3u);
-    EXPECT_EQ(path_of(pair.error()), "mk i1");
+    EXPECT_EQ(path_of(pair.error()), "mk0 i1");
+}
+
+// The entry's position counts from 0, for an error in a key, in a value, and for duplicate_key.
+TEST(CodecStd, MapNodesCarryTheEntryPosition) {
+    using M = std::map<uint64_t, std::string>;
+    auto value = cbor::decode<M>(hex("a2 01 61 61 02 03"));   // {1: "a", 2: 3}
+    ASSERT_EQ(outcome(value), "type_mismatch");
+    EXPECT_EQ(value.error().offset, 5u);
+    ASSERT_EQ(value.error().path.size(), 1u);
+    EXPECT_EQ(value.error().path[0].kind, PathNode::Kind::map_value);
+    EXPECT_EQ(value.error().path[0].value, 1);
+
+    auto key = cbor::decode<M>(hex("a2 61 78 61 61 02 61 62"));   // {"x": "a", 2: "b"}
+    ASSERT_EQ(outcome(key), "type_mismatch");
+    EXPECT_EQ(key.error().offset, 1u);
+    ASSERT_EQ(key.error().path.size(), 1u);
+    EXPECT_EQ(key.error().path[0].kind, PathNode::Kind::map_key);
+    EXPECT_EQ(key.error().path[0].value, 0);
+
+    auto dup = cbor::decode<M>(hex("a3 01 61 61 02 61 62 01 61 63"));   // {1: "a", 2: "b", 1: "c"}
+    ASSERT_EQ(outcome(dup), "duplicate_key");
+    EXPECT_EQ(dup.error().offset, 7u);
+    ASSERT_EQ(dup.error().path.size(), 1u);
+    EXPECT_EQ(dup.error().path[0].kind, PathNode::Kind::map_key);
+    EXPECT_EQ(dup.error().path[0].value, 2);
 }
 
 TEST(CodecStd, MapWithItsOwnOrderAndAllocator) {
