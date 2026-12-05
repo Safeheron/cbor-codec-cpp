@@ -417,11 +417,16 @@ Result<void> read_member(const D& d, T& out, ValueView value) {
     return {};
 }
 
-inline PathNode field_node(int_key_tag, std::int64_t key, std::size_t) noexcept {
-    return PathNode{PathNode::Kind::integer_key, key};
+// A declared key as the error path stores it: never a null view (see PathNode::name).
+constexpr std::string_view non_null_key(std::string_view key) {
+    return key.data() == nullptr ? std::string_view("") : key;
 }
-inline PathNode field_node(text_key_tag, std::int64_t, std::size_t index) noexcept {
-    return PathNode{PathNode::Kind::text_field_index, static_cast<std::int64_t>(index)};
+
+// The text keys of a field table with their positions in it, for StructCodec's key table.
+template <typename Table, std::size_t... I>
+constexpr std::array<TextKey, sizeof...(I)> text_keys_of(const Table& table,
+                                                         std::index_sequence<I...>) {
+    return {{TextKey{non_null_key(std::get<I>(table).text_key), I}...}};
 }
 
 // A map entry for one field: key then value. Writes nothing for an absent optional field.
@@ -554,6 +559,22 @@ struct StructCodec {
     }
 
 private:
+    // A text-keyed type's key table (empty otherwise). An error path refers to its entries, so
+    // they need one address that lasts as long as the program: a static (inline) member.
+    static constexpr auto key_table =
+        text_keys_of(table, std::make_index_sequence<text_keys ? size : 0>{});
+
+    // Adds field I's node to an error on its way out: the integer key, or the field's entry in
+    // the key table, which gives the node its index and its name.
+    template <std::size_t I>
+    static void push_field(Error& error) noexcept {
+        if constexpr (text_keys) {
+            push_outer_text_key(error, key_table[I]);
+        } else {
+            error.push_outer(PathNode{PathNode::Kind::integer_key, std::get<I>(table).int_key});
+        }
+    }
+
     template <typename D>
     static Result<void> write_element(ArrayEncoder& array, const D& d, const T& value) {
         const auto& member = value.*(d.member);
@@ -603,11 +624,9 @@ private:
                 const auto& d = std::get<i>(table);
                 const bool match = text_keys ? d.text_key == text_key : d.int_key == int_key;
                 if (!match) return false;
-                using D = std::decay_t<decltype(d)>;
-                const PathNode node = field_node(typename D::key_kind{}, d.int_key, i);
                 if (seen[i]) {
                     Error e{ErrorCode::duplicate_field, entry.key.offset()};
-                    e.push_outer(node);
+                    push_field<i>(e);
                     r = unexpected(e);
                     return true;
                 }
@@ -615,7 +634,7 @@ private:
                 r = read_member(d, out, entry.value);
                 if (!r) {
                     Error e = r.error();
-                    e.push_outer(node);
+                    push_field<i>(e);
                     r = unexpected(e);
                 }
                 return true;
@@ -639,7 +658,7 @@ private:
                 if (seen[i]) return false;
             }
             Error e{ErrorCode::missing_field, value.offset()};
-            e.push_outer(field_node(typename D::key_kind{}, d.int_key, i));
+            push_field<i>(e);
             missing = unexpected(e);
             return true;
         }, indices{});

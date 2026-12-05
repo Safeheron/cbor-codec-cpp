@@ -54,16 +54,16 @@ endif()
 
 # secure-buffer (its span is the library's ByteView / MutableByteView) the same way: a static
 # library, installed separately for each build configuration by scripts/install-deps.cmake. Before
-# 1.0 it is compatible within a minor version only, so 0.11.0 means 0.11.x.
+# 1.0 it is compatible within a minor version only, so 0.12.0 means 0.12.x.
 if(PROJECT_IS_TOP_LEVEL)
-    find_package(secure-buffer 0.11.0 QUIET)
+    find_package(secure-buffer 0.12.0 QUIET)
     if(NOT secure-buffer_FOUND)
         # QUIET hides why: name the versions found and rejected, if any.
         set(rejected "")
         if(secure-buffer_CONSIDERED_VERSIONS)
             set(rejected " (found only ${secure-buffer_CONSIDERED_VERSIONS}, another minor version)")
         endif()
-        message(FATAL_ERROR "cbor-codec needs secure-buffer 0.11.x, which was not found${rejected}. "
+        message(FATAL_ERROR "cbor-codec needs secure-buffer 0.12.x, which was not found${rejected}. "
             "Install it with cmake -DPREFIX=<dir> -P scripts/install-deps.cmake and configure with "
             "-DCMAKE_PREFIX_PATH=<dir>, or point CMAKE_PREFIX_PATH at an existing installation.")
     endif()

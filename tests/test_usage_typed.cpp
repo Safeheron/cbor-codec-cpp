@@ -626,7 +626,7 @@ TEST(UsageTyped, NitroAttestationRejects) {
     EXPECT_FALSE(*verify_attestation(bytes_of(make_document(18, -35, {1, 2}).document),
                                      bytes_of(kNonce), bytes_of(kRootCa)));
 
-    // A PCR of the wrong length is a decoding error, located through the schema.
+    // A PCR of the wrong length is a decoding error; the path names the field and the entry.
     std::vector<uint8_t> short_pcr;
     {
         cbor::Encoder enc(short_pcr);
@@ -638,7 +638,8 @@ TEST(UsageTyped, NitroAttestationRejects) {
     auto bad = cbor::decode<AttestationDocument>(short_pcr);
     ASSERT_EQ(outcome(bad), "length_mismatch");
     EXPECT_EQ(cbor::format_error<AttestationDocument>(bad.error()),
-              "length_mismatch at offset 8\n  path: field(\"pcrs\"){*}");
+              "length_mismatch at pcrs.entry(0).value, offset 8: "
+              "the length does not match the type");
 }
 
 TEST(UsageTyped, NitroTypesSkipLabelsTheyDoNotDeclare) {

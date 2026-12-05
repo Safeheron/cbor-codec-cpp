@@ -75,6 +75,10 @@ add_cbor_codec_test(test_buffer_contract test_buffer_contract.cpp)
 add_library(test_pitfalls OBJECT test_pitfalls.cpp)
 target_link_libraries(test_pitfalls PRIVATE safeheron::cbor-codec)
 target_compile_options(test_pitfalls PRIVATE ${TEST_COMPILE_OPTIONS})
+# The library's headers under <windows.h>-style min and max macros: compiled, never linked or run.
+add_library(test_minmax_macros OBJECT test_minmax_macros.cpp)
+target_link_libraries(test_minmax_macros PRIVATE safeheron::cbor-codec)
+target_compile_options(test_minmax_macros PRIVATE ${TEST_COMPILE_OPTIONS})
 add_cbor_codec_test(test_indefinite_length test_indefinite_length.cpp)
 add_cbor_codec_test(test_names test_names.cpp)
 add_cbor_codec_test(test_tinycbor_boundary test_tinycbor_boundary.cpp)
@@ -381,20 +385,20 @@ add_test(NAME deps_missing_subproject_secure_buffer
             -DDEPS_MISSING_DEFINE_EXPECTED=ON "-DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}")
 set_tests_properties(deps_missing_subproject_secure_buffer PROPERTIES
     PASS_REGULAR_EXPRESSION "cbor-codec needs safeheron::secure-buffer")
-# A prefix holding only the version file of a secure-buffer 0.12.0: rejected, and named.
-set(WRONG_SECURE_BUFFER ${CMAKE_CURRENT_BINARY_DIR}/secure-buffer-0.12/lib/cmake/secure-buffer)
+# A prefix holding only the version file of a secure-buffer 0.11.0: rejected, and named.
+set(WRONG_SECURE_BUFFER ${CMAKE_CURRENT_BINARY_DIR}/secure-buffer-0.11/lib/cmake/secure-buffer)
 file(WRITE ${WRONG_SECURE_BUFFER}/secure-bufferConfig.cmake "")
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(${WRONG_SECURE_BUFFER}/secure-bufferConfigVersion.cmake
-    VERSION 0.12.0 COMPATIBILITY SameMinorVersion ARCH_INDEPENDENT)
+    VERSION 0.11.0 COMPATIBILITY SameMinorVersion ARCH_INDEPENDENT)
 add_test(NAME deps_wrong_version_secure_buffer
     COMMAND ${CMAKE_COMMAND} -S ${PROJECT_SOURCE_DIR}
             -B ${CMAKE_CURRENT_BINARY_DIR}/deps_wrong_version_secure_buffer
             ${CHILD_CONFIGURE_ARGS} -DCBOR_CODEC_BUILD_TESTS=OFF
-            -DCMAKE_PREFIX_PATH=${CMAKE_CURRENT_BINARY_DIR}/secure-buffer-0.12
+            -DCMAKE_PREFIX_PATH=${CMAKE_CURRENT_BINARY_DIR}/secure-buffer-0.11
             -Dtl-expected_DIR=${tl-expected_DIR})
 set_tests_properties(deps_wrong_version_secure_buffer PROPERTIES
-    PASS_REGULAR_EXPRESSION "0\\.12\\.0")
+    PASS_REGULAR_EXPRESSION "0\\.11\\.0")
 
 # The check and the test of the publishing scripts. They live in an internal directory that the
 # public repository does not have, so there these two are not registered.

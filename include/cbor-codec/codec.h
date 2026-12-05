@@ -72,19 +72,20 @@ struct Codec<T, std::enable_if_t<detail::is_cbor_integer_v<T>>> {
 
     // Unsigned targets take only unsigned integers (a negative one is a type mismatch); signed
     // targets take both. A value outside T's range is integer_overflow, never truncated.
+    // (min)() and (max)(): <windows.h> without NOMINMAX defines min and max macros.
     static Result<T> decode(ValueView value) {
         if constexpr (std::is_signed_v<T>) {
             auto n = value.as_int();
             if (!n) return unexpected(n.error());
-            if (*n < static_cast<std::int64_t>(std::numeric_limits<T>::min()) ||
-                *n > static_cast<std::int64_t>(std::numeric_limits<T>::max())) {
+            if (*n < static_cast<std::int64_t>((std::numeric_limits<T>::min)()) ||
+                *n > static_cast<std::int64_t>((std::numeric_limits<T>::max)())) {
                 return fail(ErrorCode::integer_overflow, value.offset());
             }
             return static_cast<T>(*n);
         } else {
             auto n = value.as_uint();
             if (!n) return unexpected(n.error());
-            if (*n > static_cast<std::uint64_t>(std::numeric_limits<T>::max())) {
+            if (*n > static_cast<std::uint64_t>((std::numeric_limits<T>::max)())) {
                 return fail(ErrorCode::integer_overflow, value.offset());
             }
             return static_cast<T>(*n);

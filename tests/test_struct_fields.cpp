@@ -121,6 +121,24 @@ struct Message {
     }
 };
 
+// A key declared as a default-constructed string_view (null data()).
+struct NullKeyed {
+    uint64_t m = 0;
+    static constexpr auto cbor_fields() {
+        return std::make_tuple(cbor::field(std::string_view{}, &NullKeyed::m));
+    }
+};
+
+// Text keys, which an error path carries by name.
+struct Shape {
+    std::string       name;
+    std::vector<Item> points;
+    static constexpr auto cbor_fields() {
+        return std::make_tuple(cbor::field("name", &Shape::name),
+                               cbor::field("points", &Shape::points));
+    }
+};
+
 // Allows unknown keys itself; its Item member does not.
 struct LenientOuter {
     Item inner;
@@ -216,16 +234,16 @@ std::string encoded(const T& value) {
 
 std::string path_of(const cbor::Error& e) {
     std::string out;
-    for (std::size_t i = 0; i < e.path.size; ++i) {
+    for (std::size_t i = 0; i < e.path.size(); ++i) {
         if (i > 0) out += ' ';
-        switch (e.path.nodes[i].kind) {
+        switch (e.path[i].kind) {
         case PathNode::Kind::integer_key: out += 'k'; break;
         case PathNode::Kind::array_index: out += 'i'; break;
-        case PathNode::Kind::text_field_index: out += 't'; break;
-        case PathNode::Kind::map_value: out += "mv"; continue;   // has no value
-        case PathNode::Kind::map_key: out += "mk"; continue;     // has no value
+        case PathNode::Kind::text_key: out += 't'; break;
+        case PathNode::Kind::map_value: out += "mv"; break;   // the entry's position
+        case PathNode::Kind::map_key: out += "mk"; break;     // the entry's position
         }
-        out += std::to_string(e.path.nodes[i].value);
+        out += std::to_string(e.path[i].value);
     }
     return out;
 }
@@ -516,12 +534,57 @@ TEST(StructFields, RecursiveTypes) {
     EXPECT_EQ(back->kids[1].kids[0].value, 4u);
 }
 
-TEST(StructFields, ADeepPathKeepsItsOutermostNodes) {
-    // {2: [{2: [{2: [{2: [{2: [{1: "x"}]}]}]}]}]}: eleven nodes, the eight outermost survive.
-    const auto bytes = hex("a1 02 81 a1 02 81 a1 02 81 a1 02 81 a1 02 81 a1 01 61 78");
+TEST(StructFields, ADeepPathKeepsItsOutermostAndInnermostNodes) {
+    // {2: [{2: [ ... {1: "x"} ... ]}]} nine levels down: nineteen nodes, the eight outermost and
+    // the eight innermost survive.
+    const auto bytes = hex("a1 02 81 a1 02 81 a1 02 81 a1 02 81 a1 02 81 a1 02 81 a1 02 81"
+                           " a1 02 81 a1 02 81 a1 01 61 78");
     auto r = cbor::decode<Tree>(bytes);
     ASSERT_EQ(outcome(r), "type_mismatch");
-    EXPECT_EQ(r.error().offset, 17u);
-    EXPECT_TRUE(r.error().path_truncated);
-    EXPECT_EQ(path_of(r.error()), "k2 i0 k2 i0 k2 i0 k2 i0");
+    EXPECT_EQ(r.error().offset, 29u);
+    EXPECT_TRUE(r.error().path.truncated());
+    EXPECT_EQ(r.error().path.depth(), 19u);
+    EXPECT_EQ(path_of(r.error()), "k2 i0 k2 i0 k2 i0 k2 i0 i0 k2 i0 k2 i0 k2 i0 k1");
+}
+
+// A text-keyed field's node holds its field-table index and the key as the table declares it.
+TEST(StructFields, TextKeyNodesCarryTheirName) {
+    // {"name": "tri", "points": [{3: "x"}]}
+    auto r = cbor::decode<Shape>(hex("a2 64 6e 61 6d 65 63 74 72 69"
+                                     " 66 70 6f 69 6e 74 73 81 a1 03 61 78"));
+    ASSERT_EQ(outcome(r), "type_mismatch");
+    EXPECT_EQ(r.error().offset, 20u);
+    ASSERT_EQ(r.error().path.size(), 3u);
+    EXPECT_EQ(r.error().path[0].kind, PathNode::Kind::text_key);
+    EXPECT_EQ(r.error().path[0].value, 1);
+    EXPECT_EQ(r.error().path[0].name, "points");
+    EXPECT_EQ(path_of(r.error()), "t1 i0 k3");
+    EXPECT_TRUE(r.error().path[2].name.empty());   // an integer key has no name
+
+    auto missing = cbor::decode<Shape>(hex("a1 64 6e 61 6d 65 63 74 72 69"));   // {"name": "tri"}
+    ASSERT_EQ(outcome(missing), "missing_field");
+    ASSERT_EQ(missing.error().path.size(), 1u);
+    EXPECT_EQ(missing.error().path[0].kind, PathNode::Kind::text_key);
+    EXPECT_EQ(missing.error().path[0].value, 1);
+    EXPECT_EQ(missing.error().path[0].name, "points");
+
+    // {"name": "a", "name": "b"}
+    auto dup = cbor::decode<Shape>(hex("a2 64 6e 61 6d 65 61 61 64 6e 61 6d 65 61 62"));
+    ASSERT_EQ(outcome(dup), "duplicate_field");
+    EXPECT_EQ(dup.error().offset, 8u);
+    ASSERT_EQ(dup.error().path.size(), 1u);
+    EXPECT_EQ(dup.error().path[0].kind, PathNode::Kind::text_key);
+    EXPECT_EQ(dup.error().path[0].value, 0);
+    EXPECT_EQ(dup.error().path[0].name, "name");
+}
+
+// A declared key's name is never a null view, even when the key is empty; a nameless node means
+// a custom Codec added it.
+TEST(StructFields, EmptyDeclaredKeyNameIsNotNull) {
+    auto r = cbor::decode<NullKeyed>(hex("a1 60 61 78"));   // {"": "x"}
+    ASSERT_EQ(outcome(r), "type_mismatch");
+    ASSERT_EQ(r.error().path.size(), 1u);
+    EXPECT_EQ(r.error().path[0].kind, PathNode::Kind::text_key);
+    EXPECT_NE(r.error().path[0].name.data(), nullptr);
+    EXPECT_TRUE(r.error().path[0].name.empty());
 }

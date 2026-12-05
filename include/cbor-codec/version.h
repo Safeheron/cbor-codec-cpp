@@ -8,7 +8,7 @@
 // with #define at the beginning of the line, and holds a decimal number: 0, or digits not
 // starting with 0 (no suffix, no parentheses, no comment after it).
 #define CBOR_CODEC_VERSION_MAJOR 0
-#define CBOR_CODEC_VERSION_MINOR 2
+#define CBOR_CODEC_VERSION_MINOR 3
 #define CBOR_CODEC_VERSION_PATCH 0
 
 #define CBOR_CODEC_DETAIL_STRINGIFY_IMPL(x) #x

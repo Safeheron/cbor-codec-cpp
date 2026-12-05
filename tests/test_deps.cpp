@@ -8,6 +8,7 @@
 #include <tl/expected.hpp>
 #include <secure-buffer/compat/span.h>
 #include <secure-buffer/secure_bytes.h>
+#include <secure-buffer/version.h>
 #include <cbor-codec/cbor.h>
 
 // This file sees TinyCBOR only through the public headers, as a consumer does. TinyCBOR's private
@@ -42,4 +43,9 @@ TEST(Deps, SecureBuffer) {
 TEST(Deps, Expected) {
     tl::expected<int, int> ok = 1;
     EXPECT_TRUE(ok.has_value());
+}
+
+// The secure-buffer library linked in matches the secure-buffer headers this test sees.
+TEST(Deps, SecureBufferVersion) {
+    EXPECT_STREQ(safeheron::sbuf::version(), SECURE_BUFFER_VERSION_STRING);
 }
