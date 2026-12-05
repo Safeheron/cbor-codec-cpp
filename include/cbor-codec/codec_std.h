@@ -64,7 +64,9 @@ struct Codec<std::vector<T, Alloc>,
     static Result<void> encode(Encoder& encoder, const std::vector<T, Alloc>& value) {
         auto array = encoder.start_array(value.size());
         if (!array) return unexpected(array.error());
-        for (const auto& element : value) {
+        // const T&, not const auto&: std::vector<bool> hands out a proxy, which libc++ (macOS)
+        // does not make a bool; binding it to const bool& converts it.
+        for (const T& element : value) {
             if (auto r = array->add(element); !r) return r;
         }
         return array->end();

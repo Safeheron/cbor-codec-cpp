@@ -63,9 +63,9 @@ set(tl-expected_url "https://github.com/TartanLlama/expected/archive/refs/tags/v
 set(tl-expected_sha256 9a04f4f472fbb5c30bf60402f1ca626c4a76987f867978d0b8a35d7ab3fb8fe7)
 set(tl-expected_options -DBUILD_TESTING=OFF -DEXPECTED_BUILD_PACKAGE=OFF)
 
-set(secure-buffer_version 0.12.0)
-set(secure-buffer_url "https://github.com/Safeheron/secure-buffer-cpp/archive/refs/tags/v0.12.0.tar.gz")
-set(secure-buffer_sha256 b9e6438e3aac04b5f97e727feadcaea7e18d9208e55876b86a8eb8b9b0f9eca3)
+set(secure-buffer_version 0.12.1)
+set(secure-buffer_url "https://github.com/Safeheron/secure-buffer-cpp/archive/refs/tags/v0.12.1.tar.gz")
+set(secure-buffer_sha256 b206357f44a1af0a1380c05a608c120c69106eb29617c19916040d0b47a968cf)
 set(secure-buffer_options -DSECURE_BUFFER_BUILD_TESTS=OFF)
 
 set(work "${PREFIX}/.cbor-codec-deps-tmp")

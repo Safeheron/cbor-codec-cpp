@@ -650,17 +650,19 @@ private:
         visit_until([&](auto i) {
             const auto& d = std::get<i>(table);
             using D = std::decay_t<decltype(d)>;
+            // Every statement sits inside a branch: code after an `if constexpr` whose branch
+            // returns is unreachable in that instantiation (MSVC C4702, an error under /WX).
             if constexpr (D::optional_member) {
                 // An absent optional is empty, whatever the member's default initializer says.
                 if (!seen[i]) (out.*(d.member)).reset();
                 return false;
             } else {
                 if (seen[i]) return false;
+                Error e{ErrorCode::missing_field, value.offset()};
+                push_field<i>(e);
+                missing = unexpected(e);
+                return true;
             }
-            Error e{ErrorCode::missing_field, value.offset()};
-            push_field<i>(e);
-            missing = unexpected(e);
-            return true;
         }, indices{});
         if (!missing) return unexpected(missing.error());
         return out;

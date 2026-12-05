@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 #include <cbor-codec/cbor.h>
 #include <cbor-codec/try.h>
@@ -27,8 +28,10 @@ namespace cbor = safeheron::cbor;
 
 namespace standin {
 
-// secure-buffer-cpp's SecureAllocator: wipes on deallocate. Counts allocations so a test can see
-// which allocator a decoded member used.
+// secure-buffer-cpp's SecureAllocator: wipes on deallocate. Counts allocations of byte storage so
+// a test can see which allocator a decoded member used. Only T = uint8_t is counted: MSVC's debug
+// library also allocates a bookkeeping object (a container proxy) for every container through the
+// rebound allocator, which says nothing about where the bytes went.
 inline int secure_allocations = 0;
 
 template <typename T>
@@ -38,7 +41,7 @@ struct SecureAllocator {
     template <typename U>
     SecureAllocator(const SecureAllocator<U>&) noexcept {}
     T* allocate(std::size_t n) {
-        ++secure_allocations;
+        if constexpr (std::is_same_v<T, uint8_t>) ++secure_allocations;
         return std::allocator<T>{}.allocate(n);
     }
     void deallocate(T* p, std::size_t n) noexcept {
