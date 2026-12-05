@@ -12,7 +12,10 @@ namespace {
 // SfhCborValidateNoIndeterminateLength bit, so passing this bit would also reject maps whose keys
 // are not sorted by wire-byte-order, which this library does not require. Indefinite-length items
 // are instead reported by the view accessors that would read them (unsupported_indefinite_length).
-constexpr uint32_t kValidateFlags = SfhCborValidateUtf8 | SfhCborValidateCompleteData;
+// SfhCborValidateCompleteData is (int)0x80000000, so the OR is a negative int; convert it
+// explicitly (an implicit conversion is MSVC C4245, an error under /WX).
+constexpr uint32_t kValidateFlags =
+    static_cast<uint32_t>(SfhCborValidateUtf8 | SfhCborValidateCompleteData);
 
 // The nesting limit, CMake option CBOR_CODEC_MAX_NESTING, which the build also hands to TinyCBOR
 // as SFH_CBOR_PARSER_MAX_RECURSIONS: its validator rejects the container or tag at this nesting
