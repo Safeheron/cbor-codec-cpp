@@ -9,8 +9,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -48,6 +50,52 @@ struct CountingAllocator {
     friend bool operator==(CountingAllocator, CountingAllocator) noexcept { return true; }
     friend bool operator!=(CountingAllocator, CountingAllocator) noexcept { return false; }
 };
+
+// Records the largest single allocation in bytes, and refuses one above kAllocationCap the way an
+// accounted heap (an enclave's, or one under strict overcommit) does: with std::bad_alloc.
+// Allocations are also counted per type, so that the bookkeeping MSVC's debug library allocates
+// through the rebound allocator (a container proxy) is not counted with the elements.
+constexpr std::size_t kAllocationCap = std::size_t{1} << 20;
+std::size_t largest_allocation = 0;
+template <typename T>
+int allocations_of = 0;
+template <typename T>
+std::size_t first_allocation_of = 0;   // in bytes
+
+template <typename T>
+void reset_allocations() {
+    largest_allocation = 0;
+    allocations_of<T> = 0;
+    first_allocation_of<T> = 0;
+}
+
+template <typename T>
+struct CappedAllocator {
+    using value_type = T;
+    CappedAllocator() = default;
+    template <typename U>
+    CappedAllocator(const CappedAllocator<U>&) noexcept {}
+    T* allocate(std::size_t n) {
+        const std::size_t limit = (std::numeric_limits<std::size_t>::max)() / sizeof(T);
+        const std::size_t bytes = n > limit ? (std::numeric_limits<std::size_t>::max)()
+                                            : n * sizeof(T);
+        largest_allocation = (std::max)(largest_allocation, bytes);
+        if (allocations_of<T>++ == 0) first_allocation_of<T> = bytes;
+        if (bytes > kAllocationCap) throw std::bad_alloc();
+        return std::allocator<T>{}.allocate(n);
+    }
+    void deallocate(T* p, std::size_t n) noexcept { std::allocator<T>{}.deallocate(p, n); }
+    friend bool operator==(CappedAllocator, CappedAllocator) noexcept { return true; }
+    friend bool operator!=(CappedAllocator, CappedAllocator) noexcept { return false; }
+};
+
+// An array head declaring `count` items, then `count` copies of the one-byte item `item`.
+std::vector<uint8_t> declared_array(std::uint16_t count, uint8_t item) {
+    std::vector<uint8_t> bytes{0x99, static_cast<uint8_t>(count >> 8),
+                               static_cast<uint8_t>(count & 0xff)};
+    bytes.insert(bytes.end(), count, item);
+    return bytes;
+}
 
 // Keys that differ only in letter case are equivalent.
 struct CaseInsensitive {
@@ -133,6 +181,52 @@ TEST(CodecStd, VectorElementErrorsCarryTheirIndex) {
     EXPECT_EQ(r.error().offset, 3u);
     EXPECT_EQ(path_of(r.error()), "i2");
     EXPECT_EQ(decoded_outcome<std::vector<int>>("a0"), "type_mismatch");
+}
+
+// A vector reserves its declared length before decoding the items, up to 64 KiB of element
+// storage; a longer one grows from there as its items decode. The declared length is only a
+// claim: each item takes at least one byte of input but sizeof(T) bytes of memory.
+static_assert(cbor::detail::kMaxReserveBytes == std::size_t{64} * 1024);
+
+TEST(CodecStd, VectorReservesTheDeclaredLength) {
+    reset_allocations<uint64_t>();
+    auto r = cbor::decode<std::vector<uint64_t, CappedAllocator<uint64_t>>>(
+        declared_array(100, 0x01));
+    ASSERT_EQ(outcome(r), "ok");
+    EXPECT_EQ(r->size(), 100u);
+    EXPECT_EQ(allocations_of<uint64_t>, 1);   // reserved once, never grown
+    EXPECT_EQ(first_allocation_of<uint64_t>, 100 * sizeof(uint64_t));
+}
+
+TEST(CodecStd, VectorReservesAtMost64KiB) {
+    // 10000 items of 8 bytes: 80000 bytes of element storage, more than the limit.
+    reset_allocations<uint64_t>();
+    auto r = cbor::decode<std::vector<uint64_t, CappedAllocator<uint64_t>>>(
+        declared_array(10000, 0x01));
+    ASSERT_EQ(outcome(r), "ok");
+    ASSERT_EQ(r->size(), 10000u);
+    EXPECT_EQ(r->back(), 1u);
+    EXPECT_EQ(first_allocation_of<uint64_t>, std::size_t{64 * 1024});
+}
+
+TEST(CodecStd, VectorReservationDoesNotGrowWithTheDeclaredLength) {
+    // Items that do not decode: the integer 0 is not a byte string. Reserving the whole declared
+    // length would take 4096 x 2592 bytes (10 MiB) or 65535 x 2592 bytes (160 MiB) before the
+    // first item fails; the allocator refuses both, which would turn the first item's
+    // type_mismatch into out_of_memory.
+    using Key = std::array<uint8_t, 2592>;   // the size of an ML-DSA-87 public key
+    const std::uint16_t counts[2] = {4096, 65535};
+    std::size_t largest[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        reset_allocations<Key>();
+        auto r = cbor::decode<std::vector<Key, CappedAllocator<Key>>>(
+            declared_array(counts[i], 0x00));
+        ASSERT_EQ(outcome(r), "type_mismatch");
+        EXPECT_EQ(path_of(r.error()), "i0");
+        largest[i] = largest_allocation;
+    }
+    EXPECT_LE(largest[0], std::size_t{64 * 1024});
+    EXPECT_EQ(largest[0], largest[1]);
 }
 
 TEST(CodecStd, NestedElementsBuildTheWholePath) {

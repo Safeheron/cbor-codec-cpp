@@ -9,7 +9,7 @@
 // starting with 0 (no suffix, no parentheses, no comment after it).
 #define CBOR_CODEC_VERSION_MAJOR 0
 #define CBOR_CODEC_VERSION_MINOR 3
-#define CBOR_CODEC_VERSION_PATCH 0
+#define CBOR_CODEC_VERSION_PATCH 1
 
 #define CBOR_CODEC_DETAIL_STRINGIFY_IMPL(x) #x
 #define CBOR_CODEC_DETAIL_STRINGIFY(x) CBOR_CODEC_DETAIL_STRINGIFY_IMPL(x)
