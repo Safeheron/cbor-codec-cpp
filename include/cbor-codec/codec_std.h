@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,10 @@ namespace detail {
 
 template <typename T>
 inline constexpr bool is_byte_v = std::is_same_v<T, std::uint8_t> || std::is_same_v<T, std::byte>;
+
+// The most element storage, in bytes, that decoding a std::vector<T> reserves before its items
+// decode.
+inline constexpr std::size_t kMaxReserveBytes = 64 * 1024;
 
 inline unexpected<Error> at_index(Error error, std::size_t index) noexcept {
     error.push_outer(PathNode{PathNode::Kind::array_index, static_cast<std::int64_t>(index)});
@@ -72,14 +77,17 @@ struct Codec<std::vector<T, Alloc>,
         return array->end();
     }
 
-    // The declared length was validated against the input at parse(), so reserving it is bounded
-    // by the input size.
+    // Reserves the declared length, up to kMaxReserveBytes of element storage; a longer array
+    // grows from there as its items decode. parse() bounds the item count by the input size, not
+    // the memory: every item takes at least one byte of input but sizeof(T) bytes in the vector,
+    // so reserving the whole declared length would let a short input whose items do not decode
+    // allocate up to sizeof(T) times its size before the first item fails.
     template <typename U = T, std::enable_if_t<detail::has_codec_decode_v<U>, int> = 0>
     static Result<std::vector<T, Alloc>> decode(ValueView value) {
         auto array = value.as_array();
         if (!array) return unexpected(array.error());
         std::vector<T, Alloc> out;
-        out.reserve(array->size());
+        out.reserve((std::min)(array->size(), detail::kMaxReserveBytes / sizeof(T)));
         std::size_t index = 0;
         for (auto item : *array) {
             auto element = Codec<T>::decode(item);
